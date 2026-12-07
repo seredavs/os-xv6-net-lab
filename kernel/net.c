@@ -11,10 +11,12 @@
 #include "net.h"
 
 // xv6's ethernet and IP addresses
+// Ethernet и IP адреса xv6
 static uint8 local_mac[ETHADDR_LEN] = { 0x52, 0x54, 0x00, 0x12, 0x34, 0x56 };
 static uint32 local_ip = MAKE_IP_ADDR(10, 0, 2, 15);
 
 // qemu host's ethernet address.
+// Ethernet адрес хоста qemu.
 static uint8 host_mac[ETHADDR_LEN] = { 0x52, 0x55, 0x0a, 0x00, 0x02, 0x02 };
 
 static struct spinlock netlock;
@@ -31,11 +33,16 @@ netinit(void)
 // prepare to receive UDP packets address to the port,
 // i.e. allocate any queues &c needed.
 //
+// bind(int port)
+// подготовиться к приему UDP-пакетов, адресованных на этот порт,
+// т.е. выделить все необходимые очереди и т.д.
+//
 uint64
 sys_bind(void)
 {
   //
   // Your code here.
+  // Твой код здесь.
   //
 
   return -1;
@@ -46,11 +53,16 @@ sys_bind(void)
 // release any resources previously created by bind(port);
 // from now on UDP packets addressed to port should be dropped.
 //
+// unbind(int port)
+// освободить все ресурсы, ранее созданные bind(port);
+// с этого момента UDP-пакеты, адресованные на этот порт, должны отбрасываться.
+//
 uint64
 sys_unbind(void)
 {
   //
   // Optional: Your code here.
+  // Необязательно: Твой код здесь.
   //
 
   return 0;
@@ -71,17 +83,33 @@ sys_unbind(void)
 // dport, *src, and *sport are host byte order.
 // bind(dport) must previously have been called.
 //
+// recv(int dport, int *src, short *sport, char *buf, int maxlen)
+// если уже есть принятый UDP-пакет, адресованный на dport, то вернуть его.
+// иначе ждать такой пакет.
+//
+// записывает в *src IP-адрес отправителя.
+// записывает в *sport UDP-порт отправителя.
+// копирует не более maxlen байт из полезной нагрузки UDP в buf.
+// возвращает количество скопированных байт,
+// и -1 в случае ошибки.
+//
+// dport, *src и *sport имеют порядок байтов хоста.
+// bind(dport) должен быть вызван заранее.
+//
 uint64
 sys_recv(void)
 {
   //
   // Your code here.
+  // Твой код здесь.
   //
   return -1;
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
 // of the University of California.
+// Этот код взят из ping.c FreeBSD и является собственностью Regents
+// Калифорнийского университета.
 static unsigned short
 in_cksum(const unsigned char *addr, int len)
 {
@@ -95,23 +123,31 @@ in_cksum(const unsigned char *addr, int len)
    * sequential 16 bit words to it, and at the end, fold back all the
    * carry bits from the top 16 bits into the lower 16 bits.
    */
+  /*
+   * Наш алгоритм прост: используем 32-битный аккумулятор (sum), 
+   * складываем в него последовательные 16-битные слова, а в конце 
+   * сворачиваем все биты переноса из верхних 16 бит в нижние 16 бит.
+   */
   while (nleft > 1)  {
     sum += *w++;
     nleft -= 2;
   }
 
   /* mop up an odd byte, if necessary */
+  /* обрабатываем нечетный байт, если нужно */
   if (nleft == 1) {
     *(unsigned char *)(&answer) = *(const unsigned char *)w;
     sum += answer;
   }
 
   /* add back carry outs from top 16 bits to low 16 bits */
+  /* добавляем обратно биты переноса из верхних 16 бит в нижние 16 бит */
   sum = (sum & 0xffff) + (sum >> 16);
   sum += (sum >> 16);
   /* guaranteed now that the lower 16 bits of sum are correct */
+  /* теперь гарантируется, что младшие 16 бит суммы верны */
 
-  answer = ~sum; /* truncate to 16 bits */
+  answer = ~sum; /* truncate to 16 bits */ /* усекаем до 16 бит */
   return answer;
 }
 
@@ -151,7 +187,7 @@ sys_send(void)
   eth->type = htons(ETHTYPE_IP);
 
   struct ip *ip = (struct ip *)(eth + 1);
-  ip->ip_vhl = 0x45; // version 4, header length 4*5
+  ip->ip_vhl = 0x45; // version 4, header length 4*5 (версия 4, длина заголовка 4*5)
   ip->ip_tos = 0;
   ip->ip_len = htons(sizeof(struct ip) + sizeof(struct udp) + len);
   ip->ip_id = 0;
@@ -183,6 +219,7 @@ void
 ip_rx(char *buf, int len)
 {
   // don't delete this printf; make grade depends on it.
+  // не удаляй этот printf; на него опирается make grade.
   static int seen_ip = 0;
   if(seen_ip == 0)
     printf("ip_rx: received an IP packet\n");
@@ -190,6 +227,7 @@ ip_rx(char *buf, int len)
 
   //
   // Your code here.
+  // Твой код здесь.
   //
   
 }
@@ -200,6 +238,11 @@ ip_rx(char *buf, int len)
 // this is the bare minimum needed to persuade
 // qemu to send IP packets to xv6; the real ARP
 // protocol is more complex.
+//
+// отправить ARP-ответ, чтобы сообщить qemu о соответствии
+// IP-адреса xv6 и его ethernet-адреса.
+// это минимум, необходимый для того, чтобы qemu 
+// отправлял IP-пакеты в xv6; настоящий протокол ARP сложнее.
 //
 void
 arp_rx(char *inbuf)
@@ -221,8 +264,8 @@ arp_rx(char *inbuf)
     panic("send_arp_reply");
   
   struct eth *eth = (struct eth *) buf;
-  memmove(eth->dhost, ineth->shost, ETHADDR_LEN); // ethernet destination = query source
-  memmove(eth->shost, local_mac, ETHADDR_LEN); // ethernet source = xv6's ethernet address
+  memmove(eth->dhost, ineth->shost, ETHADDR_LEN); // ethernet destination = query source (назначение в ethernet = источник запроса)
+  memmove(eth->shost, local_mac, ETHADDR_LEN); // ethernet source = xv6's ethernet address (источник в ethernet = ethernet-адрес xv6)
   eth->type = htons(ETHTYPE_ARP);
 
   struct arp *arp = (struct arp *)(eth + 1);
