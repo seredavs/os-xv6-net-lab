@@ -16,6 +16,7 @@ static struct rx_desc rx_ring[RX_RING_SIZE] __attribute__((aligned(16)));
 static char *rx_bufs[RX_RING_SIZE];
 
 // remember where the e1000's registers live.
+// Здесь хранится адрес, по которому находятся регистры карты E1000.
 static volatile uint32 *regs;
 
 struct spinlock e1000_lock;
@@ -23,6 +24,8 @@ struct spinlock e1000_lock;
 // called by pci_init().
 // xregs is the memory address at which the
 // e1000's registers are mapped.
+// Вызывается из pci_init().
+// xregs — это адрес в памяти, по которому расположены регистры E1000.
 void
 e1000_init(uint32 *xregs)
 {
@@ -33,12 +36,13 @@ e1000_init(uint32 *xregs)
   regs = xregs;
 
   // Reset the device
-  regs[E1000_IMS] = 0; // disable interrupts
-  regs[E1000_CTL] |= E1000_CTL_RST;
-  regs[E1000_IMS] = 0; // redisable interrupts
-  __sync_synchronize();
+  // Сбрасываем устройство (Reset the device)
+  regs[E1000_IMS] = 0; // disable interrupts (Отключаем прерывания)
+  regs[E1000_CTL] |= E1000_CTL_RST; // Устанавливаем бит сброса
+  regs[E1000_IMS] = 0; // redisable interrupts (Снова отключаем прерывания после сброса)
+  __sync_synchronize(); // Ждем, чтобы все команды точно выполнились
 
-  // [E1000 14.5] Transmit initialization
+  // [E1000 14.5] Transmit initialization ([E1000 14.5] Инициализация отправки)
   memset(tx_ring, 0, sizeof(tx_ring));
   for (i = 0; i < TX_RING_SIZE; i++) {
     tx_ring[i].status = E1000_TXD_STAT_DD;
@@ -50,7 +54,7 @@ e1000_init(uint32 *xregs)
   regs[E1000_TDLEN] = sizeof(tx_ring);
   regs[E1000_TDH] = regs[E1000_TDT] = 0;
   
-  // [E1000 14.4] Receive initialization
+  // [E1000 14.4] Receive initialization (Инициализация приема)
   memset(rx_ring, 0, sizeof(rx_ring));
   for (i = 0; i < RX_RING_SIZE; i++) {
     rx_bufs[i] = kalloc();
@@ -65,42 +69,69 @@ e1000_init(uint32 *xregs)
   regs[E1000_RDT] = RX_RING_SIZE - 1;
   regs[E1000_RDLEN] = sizeof(rx_ring);
 
-  // filter by qemu's MAC address, 52:54:00:12:34:56
+  // filter by qemu's MAC address, 52:54:00:12:34:56 (Фильтруем по MAC-адресу QEMU: 52:54:00:12:34:56)
   regs[E1000_RA] = 0x12005452;
   regs[E1000_RA+1] = 0x5634 | (1<<31);
-  // multicast table
+  // multicast table (Таблица мультикаста)
   for (int i = 0; i < 4096/32; i++)
     regs[E1000_MTA + i] = 0;
 
-  // transmitter control bits.
-  regs[E1000_TCTL] = E1000_TCTL_EN |  // enable
-    E1000_TCTL_PSP |                  // pad short packets
-    (0x10 << E1000_TCTL_CT_SHIFT) |   // collision stuff
+  // transmitter control bits. (Настройки передатчика)
+  regs[E1000_TCTL] = E1000_TCTL_EN |  // enable (Включить передатчик)
+    E1000_TCTL_PSP |                  // Дополнять короткие пакеты (pad short packets)
+    (0x10 << E1000_TCTL_CT_SHIFT) |   // Настройки коллизий (collision stuff)
     (0x40 << E1000_TCTL_COLD_SHIFT);
-  regs[E1000_TIPG] = 10 | (8<<10) | (6<<20); // inter-pkt gap
+  regs[E1000_TIPG] = 10 | (8<<10) | (6<<20); // Межпакетный интервал (inter-pkt gap)
 
-  // receiver control bits.
-  regs[E1000_RCTL] = E1000_RCTL_EN | // enable receiver
-    E1000_RCTL_BAM |                 // enable broadcast
-    E1000_RCTL_SZ_2048 |             // 2048-byte rx buffers
-    E1000_RCTL_SECRC;                // strip CRC
+  // Настройки приемника (receiver control bits)
+  regs[E1000_RCTL] = E1000_RCTL_EN | // enable receiver (Включить приемник)
+    E1000_RCTL_BAM |                 // Включить широковещательные пакеты (broadcast)
+    E1000_RCTL_SZ_2048 |             // Размер буферов приема - 2048 байт
+    E1000_RCTL_SECRC;                // Отрезать CRC-сумму (strip CRC)
   
-  // ask e1000 for receive interrupts.
-  regs[E1000_RDTR] = 0; // interrupt after every received packet (no timer)
-  regs[E1000_RADV] = 0; // interrupt after every packet (no timer)
-  regs[E1000_IMS] = (1 << 7); // RXDW -- Receiver Descriptor Write Back
+  // ask e1000 for receive interrupts. (Просим E1000 присылать прерывания при приеме)
+  regs[E1000_RDTR] = 0; // interrupt after every received packet (no timer) (Прерывание после каждого принятого пакета (без таймера))
+  regs[E1000_RADV] = 0; // interrupt after every packet (no timer) (Прерывание после каждого пакета (без таймера))
+  regs[E1000_IMS] = (1 << 7); // RXDW -- Receiver Descriptor Write Back ( RXDW -- разрешаем прерывания по записи дескриптора приема)
 }
 
 int
 e1000_transmit(char *buf, int len)
 {
-  //
-  // Your code here.
-  //
+  int index;
+  acquire(&e1000_lock);
+
+  index = regs[E1000_TDT];
+  // проверяем, что слот свободен
+  if ((tx_ring[index].status & E1000_TXD_STAT_DD) == 0) {
+    release(&e1000_lock);
+    return -1;
+  }
+  // проверяем, что не осталось в нем мусора
+  if (tx_bufs[index] != 0) {
+    kfree(tx_bufs[index]);
+  }
+  // адрес памяти, где лежит пакет
+  tx_bufs[index] = buf;
+  // запись в дескриптор,который читает карта
+  tx_ring[index].addr = (uint64) buf;
+  // длина пакета столько байт
+  tx_ring[index].length = len;
+  // флаги: End of Packet (пакет целиком, не разбит на куски), Report Status (после отправки нужно поставить в этой коробке флаг DD)
+  tx_ring[index].cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;
+
+  // говорим карте, что она может забирать пакет из слота index
+  regs[E1000_TDT] = (index + 1) % TX_RING_SIZE;
+
+  // отпускаем блокировку
+  release(&e1000_lock);
+  
   // buf contains an ethernet frame; program it into
   // the TX descriptor ring so that the e1000 sends it. Stash
   // a pointer so that it can be freed after send completes.
-  //
+  // buf содержит ethernet-кадр; запрограммируй его в
+  // кольцо дескрипторов передачи (TX descriptor ring), чтобы e1000 его отправила. 
+  // Сохрани указатель, чтобы потом можно было освободить буфер после отправки.
 
   
   return 0;
@@ -114,7 +145,8 @@ e1000_recv(void)
   //
   // Check for packets that have arrived from the e1000
   // Create and deliver a buf for each packet (using net_rx()).
-  //
+  // Проверь, не пришли ли пакеты от e1000.
+  // Создай и доставь буфер для каждого пакета (используя net_rx()).
 
 }
 
@@ -124,7 +156,9 @@ e1000_intr(void)
   // tell the e1000 we've seen this interrupt;
   // without this the e1000 won't raise any
   // further interrupts.
+  / Сообщаем e1000, что мы увидели это прерывание;
+  // без этого e1000 не будет генерировать дальнейшие прерывания.
   regs[E1000_ICR] = 0xffffffff;
 
-  e1000_recv();
+  e1000_recv(); // Вызываем функцию обработки принятых пакетов
 }
