@@ -136,11 +136,70 @@ sys_unbind(void)
 uint64
 sys_recv(void)
 {
-  //
-  // Your code here.
-  // Твой код здесь.
-  //
-  return -1;
+  int dport;
+  uint64 src_addr;
+  uint64 sport_addr;
+  uint64 buf_addr;
+  int maxlen;
+  
+  // достаем аргументы из системного вызова
+  argint(0, &dport);
+  argaddr(1, &src_addr);
+  argaddr(2, &sport_addr);
+  argaddr(3, &buf_addr);
+  argint(4, &maxlen);
+
+  struct udp_port *p = 0;
+  for (int i = 0; i < MAX_PORTS; i++) {
+    if (ports[i].used == 1 && ports[i].port == dport) {
+      p = &ports[i];
+      break;
+    }
+  }
+
+  if (p == 0) {
+    return -1; // порт не найден
+  }
+
+  // захватываем замок этого порта
+  acquire(&p->lock);
+
+  // ждем, пока появится пакет (если очередь пуста)
+  while (p->count == 0) {
+    sleep(p, &p->lock);
+  }
+
+  // забираем пакет из очереди (головы ее) - получайем на руки укащатель на пакет, который забрали из очереди (набор байтов в памяти: [Ethernet] [IP] [UDP] [Данные])
+  char *packet = p->packets[p->head];
+  p->head = (p->head + 1) % MAX_PACKETS;
+  p->count--;
+
+  release(&p->lock);
+
+  struct eth *eth = (struct eth *)packet;
+  struct ip *ip = (struct ip *)(eth + 1);
+  struct udp *udp = (struct udp *)(ip + 1);
+
+  int payload_len = ntohs(udp->ulen) - sizeof(struct udp);
+  // нужны только данные, вычитаем номер заголовка +  избегаем переполнения
+  if (payload_len > maxlen) {
+    payload_len = maxlen;
+  }
+
+  // копируем данные пакета в буфер программы
+  if (copyout(myproc()->pagetable, buf_addr, (char*)(udp + 1), payload_len) < 0) {
+    kfree(packet);
+    return -1;
+  }
+
+  // копируем IP-адрес и порт отправителя
+  uint32 ip_src = ntohl(ip->ip_src);
+  uint16 udp_sport = ntohs(udp->sport);
+  copyout(myproc()->pagetable, src_addr, (char*)&ip_src, sizeof(uint32));
+  copyout(myproc()->pagetable, sport_addr, (char*)&udp_sport, sizeof(uint16));
+
+  kfree(packet); // освобождаем память пакета
+  return payload_len; // возвращаем количество скопированных байт
 }
 
 // This code is lifted from FreeBSD's ping.c, and is copyright by the Regents
