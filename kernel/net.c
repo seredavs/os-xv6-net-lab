@@ -63,7 +63,25 @@ sys_bind(void)
 {
   int port; // сюда кладем номер порта
   argint(0, &port); // достаем номер порта из аргумента
-  
+
+  for (int i = 0; i < MAX_PORTS; i++) {
+    // проверка, что порт не занят
+    if (ports[i].used == 1 && ports[i].port == port) {
+      return -1;
+    }
+  }
+  // ищем свободный слот для нового порта
+  for (int i = 0; i < MAX_PORTS; i++) {
+    // если нашли слот, который не занят
+    if (ports[i].used == 0) {
+      ports[i].port = port; // записываем номер такого порта
+      ports[i].used = 1; // меняем флаг
+      ports[i].head = 0; // обнуляем указатели очереди
+      ports[i].tail = 0;
+      ports[i].count = 0;
+      return 0;
+    }
+  }  
   return -1;
 }
 
