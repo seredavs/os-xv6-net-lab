@@ -184,7 +184,7 @@ e1000_intr(void)
   // tell the e1000 we've seen this interrupt;
   // without this the e1000 won't raise any
   // further interrupts.
-  / Сообщаем e1000, что мы увидели это прерывание;
+  // Сообщаем e1000, что мы увидели это прерывание;
   // без этого e1000 не будет генерировать дальнейшие прерывания.
   regs[E1000_ICR] = 0xffffffff;
 
