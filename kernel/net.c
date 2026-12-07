@@ -262,10 +262,16 @@ ip_rx(char *buf, int len)
     printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
-  //
-  // Your code here.
-  // Твой код здесь.
-  //
+  // формат приходящих данных: [ Ethernet заголовок ] [ IP заголовок ] [ UDP заголовок ] [ Данные ]
+  struct ip *ip = (struct ip *)(buf + sizeof(struct eth)); // указывает на IP-заголовок
+  struct udp *udp = (struct udp *)(ip + 1); // указывает на UDP-заголовок
+
+  // тут вот это "(*ip).ip_p" реализовано чуть иначе 
+  if (ip->ip_p != IPPROTO_UDP) { // если поле 6 - TCPб если 17 (константа IPPROTO_UDP) - UDP-пакет
+    kfree(buf);
+    return;
+  }
+  
   
 }
 
