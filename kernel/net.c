@@ -9,6 +9,9 @@
 #include "sleeplock.h"
 #include "file.h"
 #include "net.h"
+#define MAX_PACKETS 16 // Максимум пакетов в очереди - 16
+#define MAX_PORTS 100
+
 
 // xv6's ethernet and IP addresses
 // Ethernet и IP адреса xv6
@@ -21,9 +24,27 @@ static uint8 host_mac[ETHADDR_LEN] = { 0x52, 0x55, 0x0a, 0x00, 0x02, 0x02 };
 
 static struct spinlock netlock;
 
+struct udp_port {
+  int port;
+  int used; // 1 - порт занят (забинжен), 0 - свободен
+  int count; // cколько пакетов сейчас лежит в очереди
+  int head; // Индекс, откуда забирать пакет (голова)
+  int tail; // Индекс, куда класть пакет (хвост)
+  char *packets[MAX_PACKETS]; // Сами пакеты (указатели на буферы)
+  struct spinlock lock;  // Замок для этого порта
+};
+
+// сам массив портов
+static struct udp_port ports[MAX_PORTS];
+
 void
 netinit(void)
 {
+  for (int i = 0; i < MAX_PORTS; i++) {
+    initlock(&ports[i].lock, "udp_port");
+    ports[i].used = 0;
+    ports[i].count = 0;
+  }
   initlock(&netlock, "netlock");
 }
 
@@ -40,11 +61,9 @@ netinit(void)
 uint64
 sys_bind(void)
 {
-  //
-  // Your code here.
-  // Твой код здесь.
-  //
-
+  int port; // сюда кладем номер порта
+  argint(0, &port); // достаем номер порта из аргумента
+  
   return -1;
 }
 
