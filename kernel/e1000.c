@@ -140,10 +140,38 @@ e1000_transmit(char *buf, int len)
 static void
 e1000_recv(void)
 {
-  //
-  // Your code here.
-  //
-  // Check for packets that have arrived from the e1000
+  // карта может прислать сразу несколько пакетов, поэтому крутимся, пока не встретим пустую ячейку
+  while (1) {
+
+    int index;
+
+    // берем следующую после последней обработанной
+    index = (regs[E1000_RDT] + 1) % RX_RING_SIZE;
+    if ((rx_ring[index].status & E1000_RXD_STAT_DD) == 0) {
+      break; // пакетов больше нет - выходим из цикла
+    } 
+
+    // отдаем пакет сетевому стеку (net.c будет с ним разбираться)
+    net_rx(rx_bufs[index], rx_ring[index].length);
+
+    // карта забрала старый буфер, нам нужен новый пустой
+    rx_bufs[index] = kalloc();
+
+    // проверяем, что память выделилась
+    if (rx_bufs[index] == 0) {
+      panic("e1000_recv: kalloc failed");
+    }
+    
+    // записываем адрес нового буфера в дескриптор
+    rx_ring[index].addr = (uint64) rx_bufs[index];
+
+    // сбрасываем статус, чтобы карта поняла, что слот свободен
+    rx_ring[index].status = 0;
+    
+    // сообщаем карте, что этот слот обработан
+    regs[E1000_RDT] = index;
+  }
+   // Check for packets that have arrived from the e1000
   // Create and deliver a buf for each packet (using net_rx()).
   // Проверь, не пришли ли пакеты от e1000.
   // Создай и доставь буфер для каждого пакета (используя net_rx()).
