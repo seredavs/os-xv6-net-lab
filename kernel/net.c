@@ -271,8 +271,30 @@ ip_rx(char *buf, int len)
     kfree(buf);
     return;
   }
-  
-  
+  // вытаскиваем порт назначения
+  int dport = ntohs(udp->dport);
+
+  for (int i = 0; i < MAX_PORTS; i++) {
+    if (ports[i].used == 1 && ports[i].port == dport) {
+      // захват замка этого порта
+      acquire(&ports[i].lock);
+
+      if (ports[i].count < MAX_PACKETS) {
+        // указатель на пакет кладем в хвост
+        ports[i].packets[ports[i].tail] = buf;
+        // все сдивигается по кругу
+        ports[i].tail = (ports[i].tail + 1) % MAX_PACKETS;
+        ports[i].count++;
+        // будим ожидающую программу
+        wakeup(&ports[i]);
+      } else {
+        kfree(buf);
+      }
+      release(&ports[i].lock);
+      return;
+    }
+  }
+  kfree(buf);
 }
 
 //
