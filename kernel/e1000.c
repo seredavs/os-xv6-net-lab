@@ -15,6 +15,13 @@ static char *tx_bufs[TX_RING_SIZE];
 static struct rx_desc rx_ring[RX_RING_SIZE] __attribute__((aligned(16)));
 static char *rx_bufs[RX_RING_SIZE];
 
+#define MAX_EGRESS_QUEUE 32
+static char *egress_queue[MAX_EGRESS_QUEUE];
+static int egress_len[MAX_EGRESS_QUEUE];
+static int egress_head = 0;
+static int egress_tail = 0;
+static int egress_count = 0;
+
 // remember where the e1000's registers live.
 // Здесь хранится адрес, по которому находятся регистры карты E1000.
 static volatile uint32 *regs;
@@ -95,33 +102,61 @@ e1000_init(uint32 *xregs)
   regs[E1000_IMS] = (1 << 7); // RXDW -- Receiver Descriptor Write Back ( RXDW -- разрешаем прерывания по записи дескриптора приема)
 }
 
-int
-e1000_transmit(char *buf, int len)
-{
-  int index;
-  acquire(&e1000_lock);
-
-  index = regs[E1000_TDT];
-  // проверяем, что слот свободен
-  if ((tx_ring[index].status & E1000_TXD_STAT_DD) == 0) {
-    release(&e1000_lock);
-    return -1;
-  }
+static void
+try_transmit_from_queue(void) {
+  while(egress_count > 0) {
+    int index = regs[E1000_TDT]; // сюда пишем текущий слот карты
+    if ((tx_ring[index].status & E1000_TXD_STAT_DD) == 0) {
+      break;  // кольцо карты полно, ждем
+    }
+    
   // проверяем, что не осталось в нем мусора
   if (tx_bufs[index] != 0) {
     kfree(tx_bufs[index]);
   }
+
+  // Берем пакет из нашей очереди
+  char *pkt = egress_queue[egress_head];
+  int len = egress_len[egress_head];
+
   // адрес памяти, где лежит пакет
-  tx_bufs[index] = buf;
+  tx_bufs[index] = pkt;
   // запись в дескриптор,который читает карта
-  tx_ring[index].addr = (uint64) buf;
+  tx_ring[index].addr = (uint64) pkt;
   // длина пакета столько байт
   tx_ring[index].length = len;
   // флаги: End of Packet (пакет целиком, не разбит на куски), Report Status (после отправки нужно поставить в этой коробке флаг DD)
   tx_ring[index].cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;
 
+  // Сдвигаем указатели
+  egress_head = (egress_head + 1) % MAX_EGRESS_QUEUE;
+  egress_count--;
+
   // говорим карте, что она может забирать пакет из слота index
   regs[E1000_TDT] = (index + 1) % TX_RING_SIZE;
+  }
+}
+
+int
+e1000_transmit(char *buf, int len)
+{
+  acquire(&e1000_lock);
+
+  // проверяем, что слот свободен
+  if (egress_count >= MAX_EGRESS_QUEUE) {
+    release(&e1000_lock);
+    return -1;
+  }
+  // адрес памяти, где лежит пакет
+  egress_queue[egress_tail] = buf;
+  // длина пакета столько байт
+  egress_len[egress_tail] = len;
+
+  // говорим карте, что она может забирать пакет из слота index
+  egress_tail = (egress_tail + 1) % MAX_EGRESS_QUEUE;
+
+  // Пытаемся отправить в карту
+  try_transmit_from_queue();
 
   // отпускаем блокировку
   release(&e1000_lock);
@@ -189,4 +224,9 @@ e1000_intr(void)
   regs[E1000_ICR] = 0xffffffff;
 
   e1000_recv(); // Вызываем функцию обработки принятых пакетов
+
+  // При прерывании также пробуем отправить все, что накопилось
+  acquire(&e1000_lock);
+  try_transmit_from_queue();
+  release(&e1000_lock);
 }
