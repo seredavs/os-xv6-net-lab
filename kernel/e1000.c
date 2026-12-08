@@ -155,6 +155,8 @@ e1000_transmit(char *buf, int len)
   // говорим карте, что она может забирать пакет из слота index
   egress_tail = (egress_tail + 1) % MAX_EGRESS_QUEUE;
 
+  egress_count++;
+
   // Пытаемся отправить в карту
   try_transmit_from_queue();
 
