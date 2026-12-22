@@ -407,9 +407,11 @@ arp_rx(char *inbuf)
   memmove(arp->tha, ineth->shost, ETHADDR_LEN);
   arp->tip = inarp->sip;
 
-  e1000_transmit(buf, sizeof(*eth) + sizeof(*arp));
+  if (e1000_transmit(buf, sizeof(*eth) + sizeof(*arp)) < 0) {
+    kfree(buf);
+}
 
-  kfree(inbuf);
+kfree(inbuf);
 }
 
 void
