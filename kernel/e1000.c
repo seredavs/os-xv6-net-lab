@@ -127,6 +127,7 @@ try_transmit_from_queue(void) {
   tx_ring[index].length = len;
   // флаги: End of Packet (пакет целиком, не разбит на куски), Report Status (после отправки нужно поставить в этой коробке флаг DD)
   tx_ring[index].cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;
+  __sync_synchronize();
 
   // Сдвигаем указатели
   egress_head = (egress_head + 1) % MAX_EGRESS_QUEUE;
