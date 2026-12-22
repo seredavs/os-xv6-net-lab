@@ -64,9 +64,11 @@ sys_bind(void)
   int port; // сюда кладем номер порта
   argint(0, &port); // достаем номер порта из аргумента
 
+  acquire(&netlock);
   for (int i = 0; i < MAX_PORTS; i++) {
     // проверка, что порт не занят
     if (ports[i].used == 1 && ports[i].port == port) {
+      release(&netlock);
       return -1;
     }
   }
@@ -79,9 +81,11 @@ sys_bind(void)
       ports[i].head = 0; // обнуляем указатели очереди
       ports[i].tail = 0;
       ports[i].count = 0;
+      release(&netlock);
       return 0;
     }
   }  
+  release(&netlock);
   return -1;
 }
 
@@ -180,8 +184,13 @@ sys_recv(void)
   struct ip *ip = (struct ip *)(eth + 1);
   struct udp *udp = (struct udp *)(ip + 1);
 
-  int payload_len = ntohs(udp->ulen) - sizeof(struct udp);
+  int ulen = ntohs(udp->ulen);
   // нужны только данные, вычитаем номер заголовка +  избегаем переполнения
+  if (ulen < sizeof(struct udp)) {
+    kfree(packet);
+    return -1;
+  }
+  int payload_len = ulen - sizeof(struct udp);
   if (payload_len > maxlen) {
     payload_len = maxlen;
   }
@@ -195,8 +204,11 @@ sys_recv(void)
   // копируем IP-адрес и порт отправителя
   uint32 ip_src = ntohl(ip->ip_src);
   uint16 udp_sport = ntohs(udp->sport);
-  copyout(myproc()->pagetable, src_addr, (char*)&ip_src, sizeof(uint32));
-  copyout(myproc()->pagetable, sport_addr, (char*)&udp_sport, sizeof(uint16));
+  if (copyout(myproc()->pagetable, src_addr, (char*)&ip_src, sizeof(uint32)) < 0 ||
+      copyout(myproc()->pagetable, sport_addr, (char*)&udp_sport, sizeof(uint16)) < 0) {
+    kfree(packet);
+    return -1;
+  }
 
   kfree(packet); // освобождаем память пакета
   return payload_len; // возвращаем количество скопированных байт
@@ -324,6 +336,11 @@ ip_rx(char *buf, int len)
     printf("ip_rx: received an IP packet\n");
   seen_ip = 1;
 
+  if (len < sizeof(struct eth) + sizeof(struct ip) + sizeof(struct udp)) {
+    kfree(buf);
+    return;
+  }
+
   // формат приходящих данных: [ Ethernet заголовок ] [ IP заголовок ] [ UDP заголовок ] [ Данные ]
   struct ip *ip = (struct ip *)(buf + sizeof(struct eth)); // указывает на IP-заголовок
   struct udp *udp = (struct udp *)(ip + 1); // указывает на UDP-заголовок
@@ -333,7 +350,7 @@ ip_rx(char *buf, int len)
     kfree(buf);
     return;
   }
-  // вытаскиваем порт назначения
+  
   int dport = ntohs(udp->dport);
 
   for (int i = 0; i < MAX_PORTS; i++) {
