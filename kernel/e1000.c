@@ -142,37 +142,46 @@ e1000_transmit(char *buf, int len)
 {
   acquire(&e1000_lock);
 
-  // проверяем, что слот свободен
+  // Сначала пробуем отправить напрямую, если слот свободен
+  int index = regs[E1000_TDT];
+  if ((tx_ring[index].status & E1000_TXD_STAT_DD) != 0) {
+    if (tx_bufs[index] != 0) {
+      kfree(tx_bufs[index]);
+    }
+    tx_bufs[index] = buf;
+    tx_ring[index].addr = (uint64)buf;
+    tx_ring[index].length = len;
+    tx_ring[index].cmd = E1000_TXD_CMD_EOP | E1000_TXD_CMD_RS;
+    __sync_synchronize();
+    regs[E1000_TDT] = (index + 1) % TX_RING_SIZE;
+    release(&e1000_lock);
+    return 0;
+  }
+
+  // Если слот занят — в очередь
   if (egress_count >= MAX_EGRESS_QUEUE) {
     release(&e1000_lock);
     return -1;
   }
-  // адрес памяти, где лежит пакет
   egress_queue[egress_tail] = buf;
-  // длина пакета столько байт
   egress_len[egress_tail] = len;
-
-  // говорим карте, что она может забирать пакет из слота index
   egress_tail = (egress_tail + 1) % MAX_EGRESS_QUEUE;
-
   egress_count++;
 
-  // Пытаемся отправить в карту
   try_transmit_from_queue();
 
-  // отпускаем блокировку
   release(&e1000_lock);
-  
+
   // buf contains an ethernet frame; program it into
   // the TX descriptor ring so that the e1000 sends it. Stash
   // a pointer so that it can be freed after send completes.
   // buf содержит ethernet-кадр; запрограммируй его в
   // кольцо дескрипторов передачи (TX descriptor ring), чтобы e1000 его отправила. 
   // Сохрани указатель, чтобы потом можно было освободить буфер после отправки.
-
   
   return 0;
 }
+
 
 static void
 e1000_recv(void)
