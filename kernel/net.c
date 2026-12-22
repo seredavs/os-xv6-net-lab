@@ -138,8 +138,9 @@ sys_unbind(void)
 // bind(dport) должен быть вызван заранее.
 //
 uint64
-sys_recv(void)
+sys_recv(void) // системный вызов, через который пользовательская программа получает UDP-пакет
 {
+  // достаём аргументы системного вызова
   int dport;
   uint64 src_addr;
   uint64 sport_addr;
@@ -153,6 +154,7 @@ sys_recv(void)
   argaddr(3, &buf_addr);
   argint(4, &maxlen);
 
+  // ищем забинженный порт в массиве ports[]
   struct udp_port *p = 0;
   for (int i = 0; i < MAX_PORTS; i++) {
     if (ports[i].used == 1 && ports[i].port == dport) {
