@@ -99,7 +99,7 @@ e1000_init(uint32 *xregs)
   // ask e1000 for receive interrupts. (Просим E1000 присылать прерывания при приеме)
   regs[E1000_RDTR] = 0; // interrupt after every received packet (no timer) (Прерывание после каждого принятого пакета (без таймера))
   regs[E1000_RADV] = 0; // interrupt after every packet (no timer) (Прерывание после каждого пакета (без таймера))
-  regs[E1000_IMS] = (1 << 7); // RXDW -- Receiver Descriptor Write Back ( RXDW -- разрешаем прерывания по записи дескриптора приема)
+  regs[E1000_IMS] = (1 << 7) | (1 << 0); // RXDW + TXDW (приём + передача)
 }
 
 static void
