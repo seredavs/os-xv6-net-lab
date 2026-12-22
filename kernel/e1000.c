@@ -225,10 +225,14 @@ e1000_intr(void)
   // без этого e1000 не будет генерировать дальнейшие прерывания.
   regs[E1000_ICR] = 0xffffffff;
 
-  e1000_recv(); // Вызываем функцию обработки принятых пакетов
+  acquire(&e1000_lock);
+try_transmit_from_queue();
+release(&e1000_lock);
+e1000_recv();
+  // e1000_recv();  Вызываем функцию обработки принятых пакетов
 
   // При прерывании также пробуем отправить все, что накопилось
-  acquire(&e1000_lock);
-  try_transmit_from_queue();
-  release(&e1000_lock);
+  // acquire(&e1000_lock);
+  // try_transmit_from_queue();
+  // release(&e1000_lock);
 }
