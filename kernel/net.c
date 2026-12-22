@@ -306,9 +306,12 @@ sys_send(void)
     return -1;
   }
 
-  e1000_transmit(buf, total);
+  if (e1000_transmit(buf, total) < 0) {
+    kfree(buf);
+    return -1;
+}
 
-  return 0;
+return 0;
 }
 
 void
